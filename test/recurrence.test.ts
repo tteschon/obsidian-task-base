@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import {
 	buildFrequency,
+	builderCanRepresent,
 	describeFrequency,
 	frequencyState,
 	isRecurring,
@@ -31,7 +32,10 @@ const cases: Array<[rule: string, completedOn: string, expected: string, why: st
 	["FREQ=YEARLY", "2026-06-19", "2027-06-19", "bare rule keeps the completion anniversary"],
 	["FREQ=MONTHLY;BYMONTHDAY=-1", "2026-01-31", "2026-02-28", "short month"],
 	["FREQ=MONTHLY;BYMONTHDAY=-1", "2028-01-31", "2028-02-29", "leap February"],
-	["FREQ=YEARLY", "2024-02-29", "2025-03-01", "leap day rolls to 1 March"],
+	["FREQ=YEARLY", "2024-02-29", "2025-02-28", "leap day clamps to February's end"],
+	["FREQ=YEARLY", "2026-03-31", "2027-03-31", "a day every year has is not clamped"],
+	["FREQ=MONTHLY", "2026-01-31", "2026-02-28", "a missing day clamps, not rolls into March"],
+	["FREQ=MONTHLY;INTERVAL=3", "2026-11-30", "2027-02-28", "clamping crosses a year boundary"],
 	["FREQ=DAILY", "2026-08-31", "2026-09-01", "daily crosses a month boundary"],
 	["FREQ=DAILY;INTERVAL=3", "2026-12-30", "2027-01-02", "interval crosses a year boundary"],
 	[
@@ -79,6 +83,28 @@ test("an unreadable rule is its own state, never mistaken for one-time", () => {
 	assert.equal(frequencyState(""), "none");
 	assert.equal(frequencyState("   "), "none");
 	assert.equal(frequencyState("FREQ=WEEKLY;BYDAY=MO"), "valid");
+});
+
+test("COUNT above 1 is unreadable, since each completion would restart it", () => {
+	assert.equal(frequencyState("FREQ=WEEKLY;BYDAY=MO;COUNT=2"), "invalid");
+	assert.equal(nextDue("FREQ=WEEKLY;BYDAY=MO;COUNT=2", "2026-01-05"), null);
+	// One occurrence cannot restart into a second, so it still reads.
+	assert.equal(frequencyState("FREQ=WEEKLY;BYDAY=MO;COUNT=1"), "valid");
+});
+
+test("UNTIL ends a rule with no day of its own", () => {
+	// This path never builds an rrule, so UNTIL is checked by hand.
+	assert.equal(nextDue("FREQ=YEARLY;UNTIL=20250101", "2026-06-19"), null);
+	assert.equal(nextDue("FREQ=MONTHLY;UNTIL=20260301", "2026-01-31"), "2026-02-28");
+	assert.equal(nextDue("FREQ=MONTHLY;UNTIL=20260301", "2026-02-28"), null);
+});
+
+test("a month-end completion does not drift through later months", () => {
+	// Rolling 31 January into 3 March used to put the task on the 3rd for good.
+	let due = "2026-01-31";
+	const chain: string[] = [];
+	for (let i = 0; i < 3; i++) chain.push((due = nextDue("FREQ=MONTHLY", due) ?? ""));
+	assert.deepEqual(chain, ["2026-02-28", "2026-03-28", "2026-04-28"]);
 });
 
 test("a bad completion date yields null", () => {
@@ -129,6 +155,7 @@ test("a due date already on or after today is left where it is", () => {
 test("a schedule that ends before today yields null", () => {
 	assert.equal(nextDueOnOrAfter("FREQ=WEEKLY;BYDAY=MO;COUNT=1", "2026-09-14", TODAY), null);
 	assert.equal(nextDueOnOrAfter("FREQ=WEEKLY;BYDAY=MO;UNTIL=20260915", "2026-09-14", TODAY), null);
+	assert.equal(nextDueOnOrAfter("FREQ=YEARLY;UNTIL=20250101", "2024-06-19", TODAY), null);
 });
 
 test("nextDueOnOrAfter yields null for a bad rule or a bad date", () => {
@@ -159,6 +186,32 @@ test("build and parse round-trip, and stay terse", () => {
 		assert.ok(spec, `no spec for ${rule}`);
 		assert.equal(buildFrequency(spec), rule, `round-trip failed for ${rule}`);
 	}
+});
+
+test("the builder knows which rules it can show whole", () => {
+	for (const rule of [
+		"FREQ=WEEKLY;BYDAY=MO",
+		"FREQ=WEEKLY;INTERVAL=2;BYDAY=MO",
+		"FREQ=WEEKLY;BYDAY=TH,MO",
+		"FREQ=MONTHLY;BYMONTHDAY=-1",
+		"FREQ=MONTHLY;INTERVAL=6;BYMONTHDAY=-1",
+		"FREQ=YEARLY",
+		"FREQ=YEARLY;INTERVAL=1",
+		"FREQ=DAILY;INTERVAL=3",
+	]) {
+		assert.equal(builderCanRepresent(rule), true, rule);
+	}
+	// Each of these would come back from the builder as a different schedule.
+	for (const rule of [
+		"FREQ=MONTHLY;BYDAY=1MO",
+		"FREQ=MONTHLY;BYMONTHDAY=15",
+		"FREQ=YEARLY;BYMONTH=3",
+		"FREQ=WEEKLY;BYDAY=MO;UNTIL=20270101",
+		"FREQ=WEEKLY;BYDAY=MO;COUNT=1",
+	]) {
+		assert.equal(builderCanRepresent(rule), false, rule);
+	}
+	assert.equal(builderCanRepresent("not a rule"), false);
 });
 
 test("every live rule renders in plain English", () => {

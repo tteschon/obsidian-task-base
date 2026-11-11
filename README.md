@@ -8,6 +8,10 @@ It conforms to an existing schema rather than inventing one. A note is a task
 because it carries `type: task`; a Bases file collects them from anywhere in
 the vault.
 
+> **No longer maintained.** As of 2026-11-10 the author's own tasks live in a
+> separate app, and this plugin gets no further changes. It still works as
+> documented below, and the notes it writes are ordinary Markdown.
+
 > A community plugin, not affiliated with or endorsed by Obsidian. "Bases"
 > refers to Obsidian's own feature, which this plugin reads and writes but is
 > not part of.
@@ -225,12 +229,16 @@ schedule's next occurrence.
 | `FREQ=MONTHLY;BYMONTHDAY=-1` | 2026-08-22 | 2026-09-30 |
 | `FREQ=MONTHLY;INTERVAL=6;BYMONTHDAY=-1` | 2026-06-19 | 2026-12-31 |
 | `FREQ=YEARLY` | 2026-06-19 | 2027-06-19 |
+| `FREQ=MONTHLY` | 2026-01-31 | 2026-02-28 |
 
 Three cases, in order:
 
 1. **No day-selection in the rule** (`FREQ=YEARLY`) — the day is implied by the
    anchor, so the roll is one period later. A yearly task done 19 June comes
-   back the following 19 June, not on 1 January.
+   back the following 19 June, not on 1 January. A day the next period does
+   not have clamps to that month's last day: done 31 January, a monthly task
+   comes back 28 February, and a yearly one done 29 February comes back on
+   the 28th.
 2. **More than one occurrence per period** (`FREQ=WEEKLY;BYDAY=MO,TH`) — the
    remaining occurrences this period are real, so take the strict next one.
 3. **One occurrence per period** — anchor the rule at the start of the current
@@ -242,6 +250,11 @@ completion date makes `INTERVAL` step from there, so an oil change on
 2026-06-19 under `FREQ=MONTHLY;INTERVAL=6;BYMONTHDAY=-1` would roll to
 2026-06-30 — eleven days out instead of six months.
 
+That same re-anchoring is why **`COUNT` above 1 counts as an unreadable rule**:
+every completion would start the count again, so `COUNT=3` would never end.
+Completing refuses it and the pane lists it for fixing, the same as any rule
+that will not parse. `UNTIL` works, and ends the schedule on its date.
+
 ## Rescheduling overdue tasks
 
 **Reschedule overdue tasks** — a command, and a button on the pane's Overdue
@@ -252,8 +265,9 @@ service log are left alone, because nothing was done.
 - **Repeating** — `due` moves to the first date in the task's own schedule on
   or after today.
 - **One-time** — `due` moves to today.
-- **Unreadable rule, or a schedule that has ended** (`COUNT`, `UNTIL`) — left
-  as it is. Moving an unreadable rule to today would treat it as one-time, the
+- **Unreadable rule, or a schedule that has ended** (`UNTIL` passed, or
+  `COUNT=1` spent) — left as it is. A `COUNT` above 1 is an unreadable rule;
+  see [How the next due date is computed](#how-the-next-due-date-is-computed). Moving an unreadable rule to today would treat it as one-time, the
   same guess completing refuses to make.
 
 **Nothing is written until you have seen where each task lands.** The dates it

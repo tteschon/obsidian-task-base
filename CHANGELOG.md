@@ -4,6 +4,43 @@ All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Deprecated
+
+- **No longer maintained.** As of 2026-11-10 the author's tasks moved to a
+  separate app. The plugin keeps working as documented but gets no further
+  changes. The fixes below are the last.
+
+### Fixed
+
+- **Month-end dates no longer drift.** A monthly or yearly rule with no day of
+  its own, completed on a day the next period lacks, rolled into the following
+  month and stayed there: `FREQ=MONTHLY` done 31 January came back 3 March, then
+  3 April, and so on. It now clamps to the month's last day — 28 February — and
+  a yearly task done 29 February comes back on the 28th rather than 1 March.
+- **`UNTIL` ends every rule.** A rule with no day of its own ignored `UNTIL`,
+  so `FREQ=YEARLY;UNTIL=…` kept rolling forward and rescheduling moved it. It
+  now stops on its date like every other rule.
+- **`COUNT` above 1 is reported, not silently restarted.** Each completion
+  re-anchors the rule, so a `COUNT` began again every time and never ran out.
+  Such a rule now reads as unreadable: completing refuses it and the pane lists
+  it for fixing. `COUNT=1` is unaffected.
+- **The repeat builder says when it would replace a rule.** Opened on a rule it
+  cannot show whole — `BYDAY=1MO`, `BYMONTHDAY=15`, `BYMONTH`, `UNTIL` — it
+  displayed a simpler schedule and wrote that on **Set repeat**, turning "the
+  first Monday" into "every Monday". It now shows the current rule and says it
+  will be replaced.
+- **A double click no longer logs a completion twice.** Complete and Edit
+  ignore a second submit while the first is still writing.
+- **Edit task fills in the first due date** when a repeat rule is added to an
+  undated task, as Create task already did, instead of leaving it in Needs
+  attention.
+- **Edit repeat rule** and **Recompute due date** say when the write fails,
+  rather than failing silently.
+- **The task pane redraws only when a task or asset note changes**, not after
+  every edit to any note in the vault.
+
 ## [0.6.0] — 2026-09-22
 
 ### Added

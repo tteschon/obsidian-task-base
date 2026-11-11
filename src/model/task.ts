@@ -1,5 +1,5 @@
 import type { App, TFile } from "obsidian";
-import { type ISODate, parseISO, todayISO } from "../dates";
+import { type ISODate, parseISO, toISO, todayISO } from "../dates";
 import {
 	type BodyParts,
 	PRIORITIES,
@@ -59,11 +59,9 @@ export interface Task {
  * today()` against a string like "~25,731 mi" returns **false** rather than
  * raising, so the task is never flagged overdue and nothing reports it. */
 function readDate(value: unknown): ISODate | null {
-	if (value instanceof Date) {
-		return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(
-			value.getDate(),
-		).padStart(2, "0")}`;
-	}
+	// UTC, like every other date here: a parsed `YYYY-MM-DD` is UTC midnight,
+	// and local getters would read it as the day before west of Greenwich.
+	if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : toISO(value);
 	if (typeof value !== "string") return null;
 	const trimmed = value.trim();
 	return parseISO(trimmed) ? trimmed : null;
@@ -160,7 +158,6 @@ export async function writeTask(app: App, file: TFile, patch: TaskPatch): Promis
 
 	if (cleared.length) await normalizeEmptyKeys(app, file, cleared);
 }
-
 
 /**
  * Force emptied properties into the shape the template and the base agree on.

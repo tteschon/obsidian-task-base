@@ -8,7 +8,6 @@ import { CompleteTaskModal } from "./CompleteTaskModal";
 
 export const TASK_VIEW_TYPE = "task-base-view";
 
-
 interface Section {
 	key: keyof Omit<Buckets, "all" | "stalled" | "invalidRule">;
 	title: string;
@@ -70,7 +69,6 @@ export class TaskListView extends ItemView {
 		return "list-checks";
 	}
 
-
 	/**
 	 * ItemView declares onOpen as returning `Promise<void>`. Drawing the pane is
 	 * synchronous, so this returns an already-resolved promise rather than
@@ -112,8 +110,6 @@ export class TaskListView extends ItemView {
 	}
 
 	private draw(): void {
-		// TEMPORARY diagnostic: proves whether the view is constructed and drawn
-		// at all, which a blank pane cannot distinguish from a silent failure.
 		const today = todayISO();
 		const buckets = this.plugin.repository.buckets(today);
 		const el = this.contentEl;

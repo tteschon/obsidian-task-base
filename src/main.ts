@@ -18,10 +18,23 @@ import { SetAssetModal } from "./ui/SetAssetModal";
 import { TaskSuggestModal } from "./ui/TaskSuggestModal";
 import { TASK_VIEW_TYPE, TaskListView } from "./ui/TaskListView";
 
+/** The `type` values whose notes the pane and the asset picker show. */
+function isTrackedType(type: unknown): boolean {
+	return type === "task" || type === "asset";
+}
+
 export default class TaskBasePlugin extends Plugin {
 	settings!: TaskBaseSettings;
 	repository!: TaskRepository;
 	assets!: AssetRepository;
+	/**
+	 * Paths of every task and asset note, as of the last refresh.
+	 *
+	 * The frontmatter on a change event says what a note *is*; this says what
+	 * it *was*, which is what catches a note that has just stopped being a task
+	 * or been deleted — events whose cache no longer carries the type.
+	 */
+	private tracked = new Set<string>();
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
@@ -29,7 +42,6 @@ export default class TaskBasePlugin extends Plugin {
 		this.assets = new AssetRepository(this.app);
 
 		this.registerView(TASK_VIEW_TYPE, (leaf: WorkspaceLeaf) => new TaskListView(leaf, this));
-
 
 		this.addRibbonIcon("list-checks", "Tasks", () => void this.activateView());
 
@@ -60,7 +72,12 @@ export default class TaskBasePlugin extends Plugin {
 						// Clearing writes null, not "". An empty string is not null to
 						// Bases, and a frequency != null filter would then match this
 						// one-time task and quietly return the wrong rows.
-						await writeTask(this.app, task.file, { frequency });
+						try {
+							await writeTask(this.app, task.file, { frequency });
+						} catch (e) {
+							new Notice(`Could not set the repeat rule: ${e instanceof Error ? e.message : String(e)}`);
+							return;
+						}
 						new Notice(frequency ? `Repeat set: ${frequency}` : "Repeat cleared");
 						this.refreshViews();
 					}).open();
@@ -109,7 +126,12 @@ export default class TaskBasePlugin extends Plugin {
 						new Notice(`Could not read the repeat rule on "${task.name}".`);
 						return;
 					}
-					await writeTask(this.app, task.file, { due });
+					try {
+						await writeTask(this.app, task.file, { due });
+					} catch (e) {
+						new Notice(`Could not set the due date: ${e instanceof Error ? e.message : String(e)}`);
+						return;
+					}
 					new Notice(`${task.name} — due ${due} (from ${anchor})`);
 					this.refreshViews();
 				}),
@@ -141,13 +163,48 @@ export default class TaskBasePlugin extends Plugin {
 			this.assets.invalidate();
 			this.refreshViews();
 		}, 400, true);
-		this.registerEvent(this.app.metadataCache.on("changed", refresh));
-		this.registerEvent(this.app.vault.on("delete", refresh));
-		this.registerEvent(this.app.vault.on("rename", refresh));
+		// Only changes to task and asset notes redraw the pane. Every metadata
+		// change in the vault fires these, so redrawing on all of them rebuilt
+		// the pane after each pause in typing in any note at all.
+		this.registerEvent(
+			this.app.metadataCache.on("changed", (file, _data, cache) => {
+				if (isTrackedType(cache.frontmatter?.type) || this.touchesTracked(file.path)) refresh();
+			}),
+		);
+		this.registerEvent(
+			this.app.vault.on("delete", (file) => {
+				if (this.touchesTracked(file.path)) refresh();
+			}),
+		);
+		this.registerEvent(
+			this.app.vault.on("rename", (file, oldPath) => {
+				const type: unknown =
+					file instanceof TFile
+						? this.app.metadataCache.getFileCache(file)?.frontmatter?.type
+						: undefined;
+				if (isTrackedType(type) || this.touchesTracked(oldPath)) refresh();
+			}),
+		);
 
-		if (this.settings.openViewOnStart) {
-			this.app.workspace.onLayoutReady(() => void this.activateView());
-		}
+		this.app.workspace.onLayoutReady(() => {
+			this.trackPaths();
+			if (this.settings.openViewOnStart) void this.activateView();
+		});
+	}
+
+	private trackPaths(): void {
+		this.tracked = new Set([
+			...this.repository.all().map((t) => t.file.path),
+			...this.assets.all().map((f) => f.path),
+		]);
+	}
+
+	/** True for a tracked note, or a folder with one beneath it. */
+	private touchesTracked(path: string): boolean {
+		if (this.tracked.has(path)) return true;
+		const prefix = `${path}/`;
+		for (const p of this.tracked) if (p.startsWith(prefix)) return true;
+		return false;
 	}
 
 	onunload(): void {
@@ -166,6 +223,7 @@ export default class TaskBasePlugin extends Plugin {
 	}
 
 	refreshViews(): void {
+		this.trackPaths();
 		for (const leaf of this.app.workspace.getLeavesOfType(TASK_VIEW_TYPE)) {
 			const view = leaf.view;
 			if (view instanceof TaskListView) view.render();
@@ -182,15 +240,6 @@ export default class TaskBasePlugin extends Plugin {
 	 * console. `setViewState` does not help either, because the state type is
 	 * already correct so there is nothing for it to change. `loadIfDeferred` is
 	 * the call that actually constructs the view.
-	 */
-	/**
-	 * Show the task pane, building its view if the workspace only restored a
-	 * shell of it.
-	 *
-	 * Obsidian defers sidebar views: a leaf saved in the layout comes back with
-	 * the right state type but no view behind it, and `revealLeaf` alone will
-	 * happily reveal that empty shell. `loadIfDeferred` is what actually
-	 * constructs and opens the view.
 	 */
 	async activateView(): Promise<void> {
 		const { workspace } = this.app;

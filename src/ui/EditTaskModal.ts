@@ -1,6 +1,6 @@
 import { type App, Modal, Notice, Setting } from "obsidian";
 import type { TaskBaseSettings } from "../settingsData";
-import { type ISODate, parseISO } from "../dates";
+import { type ISODate, parseISO, todayISO } from "../dates";
 import {
 	PRIORITIES,
 	type Priority,
@@ -14,7 +14,7 @@ import type { BodyParts } from "../model/frontmatter";
 import { renameNote } from "../model/note";
 import { assetNameFromLink, formatAssetLink } from "../model/assetLink";
 import type { AssetRepository } from "../model/assetRepository";
-import { describeFrequency } from "../recurrence";
+import { describeFrequency, nextDue } from "../recurrence";
 import { addAssetField } from "./AssetField";
 import { addNotesField } from "./NotesField";
 import { FrequencyModal } from "./FrequencyModal";
@@ -37,6 +37,9 @@ export class EditTaskModal extends Modal {
 	private assetName: string;
 	private notes: string;
 	private frequencyEl!: HTMLElement;
+	private dueInput!: HTMLInputElement;
+	/** Set while a save is writing; Enter and a click can otherwise both land. */
+	private busy = false;
 
 	constructor(
 		app: App,
@@ -78,6 +81,7 @@ export class EditTaskModal extends Modal {
 			.setDesc("Clear to leave the task undated.")
 			.addText((t) => {
 				t.inputEl.type = "date";
+				this.dueInput = t.inputEl;
 				t.setValue(this.due ?? "").onChange((v) => (this.due = v || null));
 			});
 
@@ -103,6 +107,16 @@ export class EditTaskModal extends Modal {
 				new FrequencyModal(this.app, this.frequency, (freq) => {
 					this.frequency = freq;
 					this.renderFrequency();
+					// As in the create form: a recurring task with no due date
+					// sits in "Needs attention" until first completed, so a rule
+					// added to an undated task brings its first date with it.
+					if (freq && !this.due) {
+						const first = nextDue(freq, todayISO());
+						if (first) {
+							this.due = first;
+							this.dueInput.value = first;
+						}
+					}
 				}).open();
 			}),
 		);
@@ -141,6 +155,16 @@ export class EditTaskModal extends Modal {
 		);
 	}
 
+	private async submit(): Promise<void> {
+		if (this.busy) return;
+		this.busy = true;
+		try {
+			await this.save();
+		} finally {
+			this.busy = false;
+		}
+	}
+
 	/**
 	 * Write only what changed.
 	 *
@@ -160,7 +184,7 @@ export class EditTaskModal extends Modal {
 	 * saving again would rewrite properties that already hold those values and
 	 * name them in the notice as though they had just changed.
 	 */
-	private async submit(): Promise<void> {
+	private async save(): Promise<void> {
 		const name = sanitizeFileName(this.name);
 		if (!name) {
 			new Notice("A task needs a name.");

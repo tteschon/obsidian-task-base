@@ -1,5 +1,5 @@
 import { type App, Modal, Notice, Setting } from "obsidian";
-import type { TaskBaseSettings } from "../settings";
+import type { TaskBaseSettings } from "../settingsData";
 import { type ISODate, formatHuman, todayISO } from "../dates";
 import { type Task, appendLog, writeTask } from "../model/task";
 import { completionPatch } from "../model/completion";
@@ -15,11 +15,12 @@ import { type FrequencyState, describeFrequency, frequencyState, nextDue } from 
  *   false. A recurring task is never left at `done: true`; that is what makes
  *   it recur.
  * - **One-time** — `last done` = today, `done` = true. The note stays on disk
- *   and stays in the base. Deleting it is the grooming sweep's job, not this
- *   plugin's.
+ *   and stays in the base. Nothing in this plugin deletes a note.
  */
 export class CompleteTaskModal extends Modal {
 	private detail = "";
+	/** Set while a submit is writing, so a second click cannot log twice. */
+	private busy = false;
 	private computedDue: ISODate | null;
 	private recurring: boolean;
 	private state: FrequencyState;
@@ -114,11 +115,15 @@ export class CompleteTaskModal extends Modal {
 	}
 
 	private async submit(): Promise<void> {
+		// A double click would otherwise append the log line twice: the second
+		// run starts before the first has written anything.
+		if (this.busy) return;
+		this.busy = true;
 		const today = todayISO();
 		try {
-			// The policy lives in model/completion.ts, shared with the API this
-			// plugin exposes to automation. Assembling a patch here instead would
-			// be a second copy of the branch, free to drift from it.
+			// The policy lives in model/completion.ts, where it is tested.
+			// Assembling a patch here instead would be a second copy of the
+			// branch, free to drift from it.
 			const outcome = completionPatch(this.task, {
 				completedOn: today,
 				...(this.recurring ? { dueOverride: this.computedDue } : {}),
@@ -140,6 +145,8 @@ export class CompleteTaskModal extends Modal {
 			this.close();
 		} catch (e) {
 			new Notice(`Could not complete the task: ${e instanceof Error ? e.message : String(e)}`);
+		} finally {
+			this.busy = false;
 		}
 	}
 

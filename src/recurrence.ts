@@ -1,5 +1,5 @@
 import { RRule, type RRuleInstance, type RRuleOptions } from "./rruleCompat";
-import { type ISODate, parseISO, toISO } from "./dates";
+import { type ISODate, addDays, addMonths, addYears, parseISO, toISO } from "./dates";
 
 /**
  * RRULE handling for recurring tasks.
@@ -39,6 +39,11 @@ export function parseFrequency(text: unknown): Partial<RRuleOptions> | null {
 	if (typeof opts.freq !== "number" || opts.freq < RRule.YEARLY || opts.freq > RRule.SECONDLY) {
 		return null;
 	}
+	// Every completion re-anchors the rule at the period it was done in, so a
+	// COUNT would start over each time and `COUNT=3` would never end. Reading
+	// it as unreadable surfaces it for fixing rather than quietly ignoring it.
+	// COUNT=1 survives: one occurrence, and re-anchoring finds none after it.
+	if (opts.count != null && opts.count > 1) return null;
 	return opts;
 }
 
@@ -118,21 +123,22 @@ function periodEnd(freq: RRuleOptions["freq"], start: Date): Date {
 	}
 }
 
-/** `from` advanced by one whole FREQ x INTERVAL period. */
+/**
+ * `from` advanced by one whole FREQ x INTERVAL period.
+ *
+ * A day the target month lacks clamps to its last day — see `addMonths`.
+ */
 function advanceOnePeriod(opts: Partial<RRuleOptions>, from: Date): Date {
 	const n = opts.interval ?? 1;
-	const y = from.getUTCFullYear();
-	const m = from.getUTCMonth();
-	const d = from.getUTCDate();
 	switch (opts.freq) {
 		case RRule.YEARLY:
-			return new Date(Date.UTC(y + n, m, d));
+			return addYears(from, n);
 		case RRule.MONTHLY:
-			return new Date(Date.UTC(y, m + n, d));
+			return addMonths(from, n);
 		case RRule.WEEKLY:
-			return new Date(Date.UTC(y, m, d + 7 * n));
+			return addDays(from, 7 * n);
 		default:
-			return new Date(Date.UTC(y, m, d + n));
+			return addDays(from, n);
 	}
 }
 
@@ -144,7 +150,9 @@ function advanceOnePeriod(opts: Partial<RRuleOptions>, from: Date): Date {
  *
  * 1. **No day-selection in the rule** (`FREQ=YEARLY`). The day is implied by
  *    the anchor, so the roll is simply one period later — a yearly task done
- *    19 June comes back the following 19 June, not on 1 January.
+ *    19 June comes back the following 19 June, not on 1 January. A day the
+ *    next period lacks clamps to its month's last: 31 January monthly gives
+ *    28 February. rrule never sees this path, so UNTIL is checked here.
  *
  * 2. **More than one occurrence per period** (`FREQ=WEEKLY;BYDAY=MO,TH`). The
  *    remaining occurrences in this period are real, so take the strict next
@@ -168,7 +176,9 @@ export function nextDue(text: unknown, completedOn: ISODate): ISODate | null {
 	const freq = opts.freq;
 
 	if (!hasDaySelection(opts)) {
-		return toISO(advanceOnePeriod(opts, from));
+		const next = toISO(advanceOnePeriod(opts, from));
+		if (opts.until && next > toISO(opts.until)) return null;
+		return next;
 	}
 
 	const start = periodStart(freq, from);
@@ -305,4 +315,29 @@ export function specFromFrequency(text: unknown): FrequencySpec | null {
 		byday,
 		lastDayOfMonth: mdList.includes(-1),
 	};
+}
+
+/** Parsed options in a form two rules can be compared by. */
+function canonical(opts: Partial<RRuleOptions>): string {
+	const entries = Object.entries(opts)
+		.filter(([k, v]) => v != null && !(k === "interval" && v === 1))
+		.sort(([a], [b]) => a.localeCompare(b));
+	return JSON.stringify(entries);
+}
+
+/**
+ * Can the builder show this rule without losing any of it?
+ *
+ * The builder knows a frequency, an interval, weekdays and the last day of the
+ * month. Anything else — `BYDAY=1MO`, `BYMONTHDAY=15`, `BYMONTH`, `UNTIL` —
+ * is dropped by `specFromFrequency`, so opening the builder on such a rule and
+ * pressing Set would silently write a different schedule. False tells the
+ * builder to say so first.
+ */
+export function builderCanRepresent(text: unknown): boolean {
+	const opts = parseFrequency(text);
+	const spec = specFromFrequency(text);
+	if (!opts || !spec) return false;
+	const rebuilt = parseFrequency(buildFrequency(spec));
+	return rebuilt !== null && canonical(rebuilt) === canonical(opts);
 }

@@ -82,3 +82,14 @@ test("a rule that yields no further date clears due and says so", () => {
 	assert.equal(out.patch.due, null);
 	assert.match(out.reason ?? "", /no next date/);
 });
+
+test("a COUNT rule that would restart on every completion is refused", () => {
+	// Each completion re-anchors the rule, so COUNT=2 would never run out.
+	// Refusing keeps it from being completed on a schedule it does not have.
+	const out = completionPatch(
+		{ frequency: "FREQ=WEEKLY;BYDAY=MO;COUNT=2" },
+		{ completedOn: "2026-09-02" },
+	);
+	assert.equal(out.kind, "refused");
+	assert.deepEqual(out.patch, {});
+});

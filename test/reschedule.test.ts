@@ -72,3 +72,16 @@ test("anything not open and overdue is skipped", () => {
 		assert.deepEqual(out.patch, {}, why);
 	}
 });
+
+test("a COUNT rule above 1 is unreadable, so it is left alone", () => {
+	const out = rescheduleOverdue(open("2026-09-14", "FREQ=WEEKLY;BYDAY=MO;COUNT=3"), TODAY);
+	assert.equal(out.kind, "skipped");
+	assert.deepEqual(out.patch, {});
+	assert.match(out.reason ?? "", /cannot be read/);
+});
+
+test("an UNTIL that has passed leaves a dayless rule alone", () => {
+	const out = rescheduleOverdue(open("2024-06-19", "FREQ=YEARLY;UNTIL=20250101"), TODAY);
+	assert.equal(out.kind, "skipped");
+	assert.match(out.reason ?? "", /no further dates/);
+});

@@ -52,10 +52,15 @@ export default tseslint.config(
 
 	// node:test's `test()` returns a promise the runner itself awaits; treating
 	// each call as a floating promise would mean prefixing every test with
-	// `void` for no benefit.
+	// `void` for no benefit. And a test builds its own stand-in for a TFile,
+	// since the real class cannot be loaded outside the app — the cast is the
+	// fixture, not an unchecked narrowing.
 	{
 		files: ["test/**/*.ts"],
-		rules: { "@typescript-eslint/no-floating-promises": "off" },
+		rules: {
+			"@typescript-eslint/no-floating-promises": "off",
+			"obsidianmd/no-tfile-tfolder-cast": "off",
+		},
 	},
 
 	// The build and config scripts are plain Node and are not in tsconfig, so

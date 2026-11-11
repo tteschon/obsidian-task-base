@@ -45,12 +45,28 @@ export function addDays(date: Date, n: number): Date {
 	return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + n));
 }
 
-export function addMonths(date: Date, n: number): Date {
-	return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + n, date.getUTCDate()));
+/** Days in a month; `month` is 0-based and may run past 11 into later years. */
+export function daysInMonth(year: number, month: number): number {
+	return new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
 }
 
+/**
+ * `date` moved by whole months, keeping the day where the target month has it
+ * and clamping to its last day where it does not.
+ *
+ * `Date.UTC` alone rolls an absent day into the next month — 31 January plus
+ * one month is 3 March — and a task rolled that way stays on the 3rd for good,
+ * since every later step starts from the date before it.
+ */
+export function addMonths(date: Date, n: number): Date {
+	const y = date.getUTCFullYear();
+	const m = date.getUTCMonth() + n;
+	return new Date(Date.UTC(y, m, Math.min(date.getUTCDate(), daysInMonth(y, m))));
+}
+
+/** `date` moved by whole years, with 29 February clamping to the 28th. */
 export function addYears(date: Date, n: number): Date {
-	return new Date(Date.UTC(date.getUTCFullYear() + n, date.getUTCMonth(), date.getUTCDate()));
+	return addMonths(date, 12 * n);
 }
 
 /** Whole days from `a` to `b`; negative when `b` is earlier. */

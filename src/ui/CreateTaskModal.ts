@@ -1,5 +1,5 @@
 import { type App, Modal, Notice, Setting, type TFile } from "obsidian";
-import type { TaskBaseSettings } from "../settings";
+import type { TaskBaseSettings } from "../settingsData";
 import { type ISODate, todayISO } from "../dates";
 import { PRIORITIES, type Priority, createTask, sanitizeFileName } from "../model/task";
 import { describeFrequency, nextDue } from "../recurrence";

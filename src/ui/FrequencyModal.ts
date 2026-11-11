@@ -5,6 +5,7 @@ import {
 	WEEKDAYS,
 	type WeekdayCode,
 	buildFrequency,
+	builderCanRepresent,
 	describeFrequency,
 	specFromFrequency,
 	upcoming,
@@ -48,7 +49,7 @@ export class FrequencyModal extends Modal {
 
 	constructor(
 		app: App,
-		current: string | null,
+		private current: string | null,
 		private onSubmit: (frequency: string | null) => void | Promise<void>,
 	) {
 		super(app);
@@ -59,6 +60,17 @@ export class FrequencyModal extends Modal {
 		const { contentEl } = this;
 		contentEl.addClass("task-base-modal");
 		contentEl.createEl("h3", { text: "Repeat" });
+
+		// The builder shows a subset of RRULE. Opening it on a rule outside that
+		// subset would show a different schedule and write it on Set, so the
+		// rule it would replace is stated before anything can be pressed.
+		if (this.current && !builderCanRepresent(this.current)) {
+			const warn = contentEl.createDiv({ cls: "task-base-warning" });
+			warn.createDiv({
+				text: "This rule has parts the builder cannot show. Setting a repeat here replaces it:",
+			});
+			warn.createEl("code", { text: this.current });
+		}
 
 		// A labelled block of its own: without the separator these chips ran
 		// straight into the "Repeats" row below and read as one broken group.
